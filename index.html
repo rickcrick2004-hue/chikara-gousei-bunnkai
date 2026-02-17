@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>理科：力の合成・分解マスター ver1.5.0</title>
+    <title>理科：力の合成・分解マスター ver1.10.4</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap');
@@ -16,10 +16,11 @@
         canvas {
             border: 1px solid #e5e7eb;
             background-color: #ffffff;
+            /* グリッドサイズを50pxに変更 */
             background-image: 
-                linear-gradient(#f0f0f0 1px, transparent 1px),
-                linear-gradient(90deg, #f0f0f0 1px, transparent 1px);
-            background-size: 20px 20px;
+                linear-gradient(#cbd5e1 1px, transparent 1px),
+                linear-gradient(90deg, #cbd5e1 1px, transparent 1px);
+            background-size: 50px 50px;
             cursor: crosshair;
         }
 
@@ -34,15 +35,6 @@
         
         /* ユーティリティクラス */
         .hidden { display: none !important; }
-        
-        /* 比率表示用のアニメーション */
-        .fade-in {
-            animation: fadeIn 0.3s ease-in-out;
-        }
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(5px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
     </style>
 </head>
 <body class="bg-slate-50 text-slate-800 h-screen flex flex-col overflow-hidden">
@@ -51,7 +43,7 @@
     <header class="bg-white border-b border-slate-200 p-3 flex justify-between items-center shrink-0 shadow-sm z-10">
         <div class="flex items-center gap-2">
             <h1 class="text-lg md:text-xl font-bold text-slate-700">力の合成・分解マスター</h1>
-            <span class="text-xs font-mono text-slate-400 bg-slate-100 px-2 py-1 rounded">ver 1.5.0</span>
+            <span class="text-xs font-mono text-slate-400 bg-slate-100 px-2 py-1 rounded">ver 1.10.4</span>
         </div>
         <div class="flex gap-2 overflow-x-auto pb-1">
             <button onclick="app.setMode('synthesis')" id="btn-mode-syn" class="btn px-3 py-2 rounded-lg text-xs md:text-sm font-bold whitespace-nowrap bg-blue-600 text-white">力の合成</button>
@@ -99,6 +91,9 @@
             <!-- Legend / Explanation -->
             <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex-1">
                 <h3 class="font-bold mb-2 text-slate-700">凡例・ヒント</h3>
+                <div class="mb-2 text-xs text-slate-500 bg-slate-50 p-2 rounded border border-slate-100">
+                    ※ 1目盛り = 1N (ニュートン)
+                </div>
                 <ul class="space-y-3 text-sm">
                     <li class="flex items-center gap-2">
                         <span class="w-3 h-3 rounded-full bg-blue-500"></span>
@@ -114,7 +109,7 @@
                     </li>
                     <li id="legend-drag-hint" class="flex items-center gap-2 mt-4 pt-4 border-t border-slate-100">
                         <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"></path></svg>
-                        <span id="drag-hint-text" class="text-slate-500 text-xs">矢印の先端をドラッグして形を変えよう！</span>
+                        <span id="drag-hint-text" class="text-slate-500 text-xs">交点にピタッと止まります</span>
                     </li>
                 </ul>
             </div>
@@ -133,6 +128,11 @@
 
     <script>
         /**
+         * Constants
+         */
+        const GRID_SIZE = 50; // 1目盛り = 50px = 1N
+
+        /**
          * Vector Utility Class
          */
         class Vector {
@@ -149,6 +149,13 @@
                 const sin = Math.sin(angle);
                 return new Vector(this.x * cos - this.y * sin, this.x * sin + this.y * cos);
             }
+            // Add grid snapping
+            snap(gridSize) {
+                return new Vector(
+                    Math.round(this.x / gridSize) * gridSize,
+                    Math.round(this.y / gridSize) * gridSize
+                );
+            }
             copy() { return new Vector(this.x, this.y); }
         }
 
@@ -163,22 +170,22 @@
             origin: new Vector(0, 0),
             
             // State
-            mode: 'synthesis', // 'synthesis', 'decomposition', 'slope'
+            mode: 'synthesis', 
             step: 1, 
             maxStep: 4,
-            massMode: 'light', // 'light' or 'heavy'
+            massMode: 'light', 
             
-            // Standard Mode Vectors
-            vecA: new Vector(100, -150), 
-            vecB: new Vector(200, -50),  
+            // Vectors (Grid aligned defaults: 50px units)
+            vecA: new Vector(2 * GRID_SIZE, -3 * GRID_SIZE), // (100, -150)
+            vecB: new Vector(4 * GRID_SIZE, -1 * GRID_SIZE), // (200, -50)
             vecR: new Vector(0, 0),      
             dirA: new Vector(1, -1),     
             dirB: new Vector(1, 0.5),    
 
             // Slope Mode Specifics
-            slopeAngle: -Math.PI / 6, // 30 degrees (negative for up-right in screen coords)
-            slopeHandle: new Vector(300, -173), // Position of handle relative to origin
-            snapInfo: null, // Holds info about currently snapped angle { label, ratioText }
+            slopeAngle: -Math.PI / 6,
+            slopeHandle: new Vector(300, -173),
+            snapInfo: null, 
 
             // Dragging State
             dragging: null, 
@@ -210,25 +217,26 @@
                 this.canvas.width = this.width;
                 this.canvas.height = this.height;
                 
-                // Adjust origin based on mode
                 if (this.mode === 'slope') {
-                    // Center screen for slope mode
                     this.origin = new Vector(this.width * 0.5, this.height * 0.5);
                 } else {
-                    this.origin = new Vector(this.width / 4, this.height * 0.75);
+                    // Snap origin to grid for cleaner look
+                    const ox = Math.round((this.width / 4) / GRID_SIZE) * GRID_SIZE;
+                    const oy = Math.round((this.height * 0.75) / GRID_SIZE) * GRID_SIZE;
+                    this.origin = new Vector(ox, oy);
                 }
                 this.draw();
             },
 
             resetVectors() {
                 if (this.mode === 'synthesis') {
-                    this.vecA = new Vector(100, -150);
-                    this.vecB = new Vector(200, -50);
+                    this.vecA = new Vector(2 * GRID_SIZE, -3 * GRID_SIZE);
+                    this.vecB = new Vector(4 * GRID_SIZE, -1 * GRID_SIZE);
                     this.updateResultant();
                 } else if (this.mode === 'decomposition') {
-                    this.vecR = new Vector(200, -150);
-                    this.dirA = new Vector(1, 0).mult(100);
-                    this.dirB = new Vector(0, -1).mult(100);
+                    this.vecR = new Vector(4 * GRID_SIZE, -3 * GRID_SIZE);
+                    this.dirA = new Vector(GRID_SIZE, 0).mult(2); // Horizontalish
+                    this.dirB = new Vector(0, -GRID_SIZE).mult(2); // Verticalish
                     this.updateComponents();
                 } else if (this.mode === 'slope') {
                     this.slopeAngle = -Math.PI / 6;
@@ -241,7 +249,6 @@
                 this.mode = newMode;
                 this.step = 1;
                 
-                // Button Styling
                 const btnSyn = document.getElementById('btn-mode-syn');
                 const btnDec = document.getElementById('btn-mode-dec');
                 const btnSlope = document.getElementById('btn-mode-slope');
@@ -257,18 +264,20 @@
                 else if (newMode === 'decomposition') btnDec.className = activeClass;
                 else if (newMode === 'slope') btnSlope.className = activeClass;
 
-                // Toggle Slope Controls
                 const slopeControls = document.getElementById('slope-controls');
                 if (newMode === 'slope') {
                     slopeControls.classList.remove('hidden');
                     this.origin = new Vector(this.width * 0.5, this.height * 0.5);
-                    this.massMode = 'light'; // Reset to light
+                    this.massMode = 'light';
                     this.updateMassButtons();
                     this.slopeAngle = -Math.PI / 6;
                     this.updateSlopeVectors();
                 } else {
                     slopeControls.classList.add('hidden');
-                    this.origin = new Vector(this.width / 4, this.height * 0.75);
+                    // Recalculate aligned origin
+                    const ox = Math.round((this.width / 4) / GRID_SIZE) * GRID_SIZE;
+                    const oy = Math.round((this.height * 0.75) / GRID_SIZE) * GRID_SIZE;
+                    this.origin = new Vector(ox, oy);
                     this.resetVectors();
                 }
                 
@@ -315,8 +324,6 @@
                 }
             },
 
-            // --- Calculation Logic ---
-
             updateResultant() {
                 if (this.mode === 'synthesis') {
                     this.vecR = this.vecA.add(this.vecB);
@@ -331,19 +338,17 @@
             },
 
             updateSlopeVectors() {
-                // Update Handle position
                 const handleDist = 300;
                 this.slopeHandle = new Vector(Math.cos(this.slopeAngle) * handleDist, Math.sin(this.slopeAngle) * handleDist);
 
-                // Set Gravity based on Mass
-                const gravityMag = (this.massMode === 'heavy') ? 240 : 120;
-                this.vecR = new Vector(0, gravityMag);
+                // Set Gravity to be grid-aligned for clarity (e.g. 4N or 6N)
+                // heavy = 6N (300px), light = 3N (150px)
+                const gravityUnits = (this.massMode === 'heavy') ? 6 : 3;
+                this.vecR = new Vector(0, gravityUnits * GRID_SIZE);
 
-                // Directions
-                this.dirA = new Vector(Math.cos(this.slopeAngle), Math.sin(this.slopeAngle)).mult(150); // Parallel
-                this.dirB = new Vector(Math.cos(this.slopeAngle + Math.PI/2), Math.sin(this.slopeAngle + Math.PI/2)).mult(150); // Normal
+                this.dirA = new Vector(Math.cos(this.slopeAngle), Math.sin(this.slopeAngle)).mult(150);
+                this.dirB = new Vector(Math.cos(this.slopeAngle + Math.PI/2), Math.sin(this.slopeAngle + Math.PI/2)).mult(150);
 
-                // Calculate components
                 this.vecA = this.getIntersection(new Vector(0,0), this.dirA, this.vecR, this.dirB);
                 this.vecB = this.getIntersection(new Vector(0,0), this.dirB, this.vecR, this.dirA);
             },
@@ -355,8 +360,6 @@
                 return new Vector(p1.x + t * v1.x, p1.y + t * v1.y);
             },
 
-            // --- Interaction Logic ---
-
             getMousePos(e) {
                 const rect = this.canvas.getBoundingClientRect();
                 const clientX = e.touches ? e.touches[0].clientX : e.clientX;
@@ -367,7 +370,7 @@
             handleStart(e) {
                 e.preventDefault();
                 const mouse = this.getMousePos(e);
-                const hitRadius = 25;
+                const hitRadius = 30; // Larger hit area
 
                 if (this.mode === 'synthesis') {
                     if (mouse.sub(this.vecA).mag() < hitRadius) this.dragging = 'A';
@@ -377,7 +380,6 @@
                     else if (mouse.sub(this.dirA).mag() < hitRadius) this.dragging = 'DirA';
                     else if (mouse.sub(this.dirB).mag() < hitRadius) this.dragging = 'DirB';
                 } else if (this.mode === 'slope') {
-                    // Handle for slope angle
                     if (mouse.sub(this.slopeHandle).mag() < hitRadius) this.dragging = 'Slope';
                 }
             },
@@ -389,23 +391,21 @@
                 const mouse = this.getMousePos(e);
 
                 if (this.mode === 'synthesis') {
-                    if (this.dragging === 'A') this.vecA = mouse;
-                    else if (this.dragging === 'B') this.vecB = mouse;
+                    // Snap to Grid
+                    const snapped = mouse.snap(GRID_SIZE);
+                    if (this.dragging === 'A') this.vecA = snapped;
+                    else if (this.dragging === 'B') this.vecB = snapped;
                     this.updateResultant();
                 } else if (this.mode === 'decomposition') {
-                    if (this.dragging === 'R') this.vecR = mouse;
-                    else if (this.dragging === 'DirA') this.dirA = mouse;
-                    else if (this.dragging === 'DirB') this.dirB = mouse;
+                    const snapped = mouse.snap(GRID_SIZE);
+                    if (this.dragging === 'R') this.vecR = snapped;
+                    else if (this.dragging === 'DirA') this.dirA = snapped;
+                    else if (this.dragging === 'DirB') this.dirB = snapped;
                     this.updateComponents();
                 } else if (this.mode === 'slope') {
-                    // Calculate angle
+                    // Slope logic remains angle-based
                     let angle = Math.atan2(mouse.y, mouse.x);
-                    
-                    // Snapping and Constraint Logic
-                    const SNAP_THRESHOLD = 0.08; // Radians threshold (~4.5 degrees)
-
-                    // Target Snap Angles (in Radians, negative because y is down)
-                    // 0, 30, 45, 60, 90
+                    const SNAP_THRESHOLD = 0.08;
                     const targets = [
                         { val: 0, label: "0°", ratio: "重力 : 平行 : 垂直 = 1 : 0 : 1" },
                         { val: -Math.PI / 6, label: "30°", ratio: "重力 : 平行 : 垂直 = 2 : 1 : √3" },
@@ -414,8 +414,7 @@
                         { val: -Math.PI / 2, label: "90°", ratio: "重力 : 平行 : 垂直 = 1 : 1 : 0" }
                     ];
 
-                    this.snapInfo = null; // Reset snap info
-
+                    this.snapInfo = null;
                     for (let target of targets) {
                         if (Math.abs(angle - target.val) < SNAP_THRESHOLD) {
                             angle = target.val;
@@ -423,8 +422,6 @@
                             break;
                         }
                     }
-                    
-                    // Clamping between 0 and -90
                     if (angle > 0) angle = 0;
                     if (angle < -Math.PI/2) angle = -Math.PI/2;
                     
@@ -438,13 +435,10 @@
                 this.dragging = null;
             },
 
-            // --- Rendering ---
-
-            drawArrow(from, to, color, width = 3, dashed = false) {
-                // Prevent drawing if length is essentially zero (avoids visual artifacts)
+            drawArrow(from, to, color, width = 4, dashed = false) {
                 if (Math.abs(from.x - to.x) < 0.1 && Math.abs(from.y - to.y) < 0.1) return;
 
-                const headLen = 15; 
+                const headLen = 18; // slightly larger
                 const angle = Math.atan2(to.y - from.y, to.x - from.x);
                 
                 this.ctx.beginPath();
@@ -467,11 +461,11 @@
                 }
             },
 
-            drawPoint(pos, color, radius=6) {
+            drawPoint(pos, color, radius=8) {
                 this.ctx.beginPath();
                 this.ctx.fillStyle = 'white';
                 this.ctx.strokeStyle = color;
-                this.ctx.lineWidth = 2;
+                this.ctx.lineWidth = 3;
                 this.ctx.arc(this.origin.x + pos.x, this.origin.y + pos.y, radius, 0, Math.PI * 2);
                 this.ctx.fill();
                 this.ctx.stroke();
@@ -482,7 +476,7 @@
                 
                 this.ctx.beginPath();
                 this.ctx.setLineDash([5, 5]);
-                this.ctx.lineWidth = 1;
+                this.ctx.lineWidth = 2;
                 this.ctx.strokeStyle = color;
                 this.ctx.moveTo(this.origin.x + p1.x, this.origin.y + p1.y);
                 this.ctx.lineTo(this.origin.x + p2.x, this.origin.y + p2.y);
@@ -490,15 +484,29 @@
                 this.ctx.setLineDash([]);
             },
 
+            // Updated to show Force Value with "About" prefix
             drawLabel(vec, text, color, offsetMultiplier = 1.0) {
                 const len = vec.mag();
-                if (len < 1) return; // Hide label if vector is tiny
+                if (len < 1) return;
                 
+                // Calculate Newton Value
+                const rawNVal = len / GRID_SIZE;
+                // Round logic: if integer, show integer. Else show 1 decimal
+                let nVal = Math.round(rawNVal * 10) / 10;
+                
+                // Check if rounded (with small epsilon for float comparison)
+                // Threshold 0.001 to detect significant rounding (e.g. 1.414 -> 1.4) but ignore float errors (3.0000004 -> 3)
+                const isApprox = Math.abs(rawNVal - nVal) > 0.001;
+                const prefix = isApprox ? "約" : "";
+
+                const displayText = `${text} (${prefix}${nVal}N)`;
+
                 this.ctx.font = "bold 16px 'Noto Sans JP', sans-serif";
                 this.ctx.textAlign = "center";
                 this.ctx.textBaseline = "middle";
                 
-                const labelDist = 25 * offsetMultiplier; 
+                // Increased default label distance from 30 to 35
+                const labelDist = 35 * offsetMultiplier; 
                 const unitX = vec.x / len;
                 const unitY = vec.y / len;
                 
@@ -507,30 +515,27 @@
 
                 this.ctx.lineWidth = 4;
                 this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-                this.ctx.strokeText(text, posX, posY);
+                this.ctx.strokeText(displayText, posX, posY);
                 this.ctx.fillStyle = color;
-                this.ctx.fillText(text, posX, posY);
+                this.ctx.fillText(displayText, posX, posY);
             },
 
-            // Slope Specific Drawing
             drawSlopeEnvironment() {
                 const len = 800;
-                // Slope Line
                 const endX = Math.cos(this.slopeAngle) * len;
                 const endY = Math.sin(this.slopeAngle) * len;
                 const startX = Math.cos(this.slopeAngle) * -len;
                 const startY = Math.sin(this.slopeAngle) * -len;
 
-                // Fill Ground
                 this.ctx.beginPath();
                 this.ctx.moveTo(this.origin.x + startX, this.origin.y + startY);
                 this.ctx.lineTo(this.origin.x + endX, this.origin.y + endY);
                 this.ctx.lineTo(this.origin.x + endX, this.origin.y + 1000);
                 this.ctx.lineTo(this.origin.x + startX, this.origin.y + 1000);
-                this.ctx.fillStyle = '#f1f5f9';
+                // Changed to semi-transparent to show grid
+                this.ctx.fillStyle = 'rgba(241, 245, 249, 0.6)'; 
                 this.ctx.fill();
                 
-                // Slope Surface Line
                 this.ctx.beginPath();
                 this.ctx.strokeStyle = '#64748b';
                 this.ctx.lineWidth = 4;
@@ -538,7 +543,6 @@
                 this.ctx.lineTo(this.origin.x + endX, this.origin.y + endY);
                 this.ctx.stroke();
 
-                // Object (Box)
                 this.ctx.save();
                 this.ctx.translate(this.origin.x, this.origin.y);
                 this.ctx.rotate(this.slopeAngle);
@@ -550,26 +554,22 @@
                 this.ctx.fillRect(-boxSize/2, -boxSize, boxSize, boxSize);
                 this.ctx.strokeRect(-boxSize/2, -boxSize, boxSize, boxSize);
                 
-                // Dot at center
                 this.ctx.beginPath();
                 this.ctx.fillStyle = '#0f172a';
                 this.ctx.arc(0, 0, 4, 0, Math.PI*2);
                 this.ctx.fill();
                 this.ctx.restore();
 
-                // Handle for slope control
                 this.drawPoint(this.slopeHandle, '#8b5cf6', 8);
                 this.ctx.font = "12px sans-serif";
                 this.ctx.fillStyle = '#6b7280';
                 this.ctx.fillText("角度変更", this.origin.x + this.slopeHandle.x, this.origin.y + this.slopeHandle.y + 20);
                 
-                // Display Angle Logic
                 let displayAngle = Math.round(Math.abs(this.slopeAngle * 180 / Math.PI));
                 this.ctx.font = "bold 16px sans-serif";
                 this.ctx.fillStyle = '#4b5563';
                 this.ctx.fillText(displayAngle + "°", this.origin.x + this.slopeHandle.x, this.origin.y + this.slopeHandle.y - 15);
 
-                // Show Ratio Info when Snapped
                 if (this.snapInfo && this.step >= 4) {
                     const infoX = this.origin.x;
                     const infoY = this.origin.y - 250;
@@ -578,7 +578,6 @@
                     this.ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
                     this.ctx.shadowColor = "rgba(0,0,0,0.1)";
                     this.ctx.shadowBlur = 10;
-                    // Draw Box
                     const boxW = 320;
                     const boxH = 50;
                     this.ctx.fillRect(infoX - boxW/2, infoY - boxH/2, boxW, boxH);
@@ -586,7 +585,6 @@
                     this.ctx.lineWidth = 2;
                     this.ctx.strokeRect(infoX - boxW/2, infoY - boxH/2, boxW, boxH);
                     
-                    // Draw Text
                     this.ctx.font = "bold 18px 'Noto Sans JP', sans-serif";
                     this.ctx.fillStyle = "#1e40af";
                     this.ctx.textAlign = "center";
@@ -598,66 +596,57 @@
 
             draw() {
                 this.ctx.clearRect(0, 0, this.width, this.height);
+
+                // Scale Legend
+                this.ctx.save();
+                this.ctx.font = "bold 14px 'Noto Sans JP', sans-serif";
+                this.ctx.fillStyle = "#64748b";
+                this.ctx.textAlign = "left";
+                this.ctx.textBaseline = "top";
+                this.ctx.fillText("1目盛り = 1N", 15, 15);
+                this.ctx.restore();
                 
                 if (this.mode === 'slope') {
                     this.drawSlopeEnvironment();
-                    
-                    // Draw Gravity (Always red)
                     this.drawArrow(new Vector(0,0), this.vecR, '#ef4444', 4);
                     if (this.step >= 1) this.drawLabel(this.vecR, "重力", '#ef4444');
 
                     if (this.step >= 2) {
-                        // Axes
                         this.ctx.setLineDash([2, 4]);
                         this.ctx.lineWidth = 1;
                         this.ctx.strokeStyle = '#94a3b8';
-                        
-                        // Parallel Axis
                         this.ctx.beginPath();
                         this.ctx.moveTo(this.origin.x - this.dirA.x*2, this.origin.y - this.dirA.y*2);
                         this.ctx.lineTo(this.origin.x + this.dirA.x*2, this.origin.y + this.dirA.y*2);
                         this.ctx.stroke();
-                        
-                        // Normal Axis
                         this.ctx.beginPath();
                         this.ctx.moveTo(this.origin.x - this.dirB.x*2, this.origin.y - this.dirB.y*2);
                         this.ctx.lineTo(this.origin.x + this.dirB.x*2, this.origin.y + this.dirB.y*2);
                         this.ctx.stroke();
                         this.ctx.setLineDash([]);
-
-                        // Parallel lines from Gravity tip
-                        this.drawDashedLine(this.vecR, this.vecA, '#22c55e'); // Green line hitting Parallel axis
-                        this.drawDashedLine(this.vecR, this.vecB, '#3b82f6'); // Blue line hitting Normal axis
+                        this.drawDashedLine(this.vecR, this.vecA, '#22c55e');
+                        this.drawDashedLine(this.vecR, this.vecB, '#3b82f6');
                     }
-
                     if (this.step >= 3) {
                         if (this.vecA.mag() > 1) this.drawPoint(this.vecA, '#3b82f6');
                         if (this.vecB.mag() > 1) this.drawPoint(this.vecB, '#22c55e');
                     }
-
                     if (this.step >= 4) {
-                        // Draw Parallel (Blue)
                         this.drawArrow(new Vector(0,0), this.vecA, '#3b82f6', 4);
-                        // Draw Normal (Green)
                         this.drawArrow(new Vector(0,0), this.vecB, '#22c55e', 4);
-                        
-                        this.drawLabel(this.vecA, "斜面に平行な分力", '#3b82f6');
-                        this.drawLabel(this.vecB, "斜面に垂直な分力", '#22c55e');
+                        this.drawLabel(this.vecA, "平行分力", '#3b82f6');
+                        this.drawLabel(this.vecB, "垂直分力", '#22c55e');
                     }
                     return;
                 }
 
-                // --- Standard Modes Drawing ---
-
+                // Standard Modes
                 if (this.mode === 'decomposition') {
-                    // Draw long axes lines
-                    // Axis A
                     const p1A = this.dirA.mult(100); const p2A = this.dirA.mult(-100);
                     this.ctx.setLineDash([2, 4]); this.ctx.lineWidth = 1; this.ctx.strokeStyle = '#94a3b8';
                     this.ctx.beginPath(); this.ctx.moveTo(this.origin.x + p1A.x, this.origin.y + p1A.y); this.ctx.lineTo(this.origin.x + p2A.x, this.origin.y + p2A.y); this.ctx.stroke();
                     this.drawPoint(this.dirA, '#94a3b8');
 
-                    // Axis B
                     const p1B = this.dirB.mult(100); const p2B = this.dirB.mult(-100);
                     this.ctx.beginPath(); this.ctx.moveTo(this.origin.x + p1B.x, this.origin.y + p1B.y); this.ctx.lineTo(this.origin.x + p2B.x, this.origin.y + p2B.y); this.ctx.stroke();
                     this.ctx.setLineDash([]);
@@ -669,12 +658,22 @@
                     this.drawPoint(this.vecA, '#3b82f6');
                     this.drawArrow(new Vector(0,0), this.vecB, '#22c55e', 4);
                     this.drawPoint(this.vecB, '#22c55e');
+                    
+                    if (this.step >= 1) {
+                        // 力Aのラベル位置を調整 (1.6)
+                        this.drawLabel(this.vecA, "力A", "#3b82f6", 1.6);
+                        // 力Bのラベル位置を調整 (1.6)
+                        this.drawLabel(this.vecB, "力B", "#22c55e", 1.6);
+                    }
                 } else {
                     this.drawArrow(new Vector(0,0), this.vecR, '#ef4444', 4);
                     this.drawPoint(this.vecR, '#ef4444');
+                    
+                    if (this.step >= 1) {
+                        this.drawLabel(this.vecR, "元の力", "#ef4444");
+                    }
                 }
 
-                // Step Visualization for Standard Modes
                 if (this.mode === 'synthesis') {
                     if (this.step >= 2) {
                         this.drawDashedLine(this.vecA, this.vecR, '#22c55e');
@@ -688,8 +687,7 @@
                     }
                     if (this.step >= 4) {
                         this.drawArrow(new Vector(0,0), this.vecR, '#ef4444', 4);
-                        this.drawLabel(this.vecA, "力A", "#3b82f6");
-                        this.drawLabel(this.vecB, "力B", "#22c55e");
+                        // 力A, 力Bは上で表示済みなので削除し、合力だけ追加
                         this.drawLabel(this.vecR, "合力", "#ef4444");
                     }
                 } else if (this.mode === 'decomposition') {
@@ -704,9 +702,11 @@
                     if (this.step >= 4) {
                         this.drawArrow(new Vector(0,0), this.vecA, '#3b82f6', 4);
                         this.drawArrow(new Vector(0,0), this.vecB, '#22c55e', 4);
-                        this.drawLabel(this.vecR, "元の力", "#ef4444");
-                        this.drawLabel(this.vecA, "分力A", "#3b82f6");
-                        this.drawLabel(this.vecB, "分力B", "#22c55e");
+                        // 元の力は上で表示済みなので削除し、分力だけ追加
+                        // 分力Aのラベル位置を調整 (1.6)
+                        this.drawLabel(this.vecA, "分力A", "#3b82f6", 1.6);
+                        // 分力Bのラベル位置を調整 (1.6)
+                        this.drawLabel(this.vecB, "分力B", "#22c55e", 1.6);
                     }
                 }
             },
@@ -735,7 +735,7 @@
                         case 1: instructionEl.innerHTML = "<b>まずは2つの力があります。</b><br>青い矢印と緑の矢印の先端をドラッグして、好きな方向に力を向けてみましょう。"; break;
                         case 2: instructionEl.innerHTML = "<b>平行線を引きます。</b><br>力Aの先端から力Bに平行な線を、力Bの先端から力Aに平行な線を引きます。"; break;
                         case 3: instructionEl.innerHTML = "<b>交点を見つけます。</b><br>2つの点線が交わるところ（交点）が、合力の矢印の先端になります。"; break;
-                        case 4: instructionEl.innerHTML = "<b>対角線を引きます（完成）。</b><br>平行四辺形の対角線にあたる赤い矢印が<b>合力</b>です。"; break;
+                        case 4: instructionEl.innerHTML = "<b>対角線を引きます（完成）。</b><br>平行四辺形の対角線にあたる赤い矢印が<b>合力</b>です。力の大きさも表示されます。"; break;
                     }
                 } else if (this.mode === 'decomposition') {
                     labelA.textContent = "分力A（青）";
@@ -747,7 +747,7 @@
                         case 1: instructionEl.innerHTML = "<b>分解したい力と、向きを決めます。</b><br>赤い矢印をドラッグしたり、点線の丸を動かして分解する角度を変えてみましょう。"; break;
                         case 2: instructionEl.innerHTML = "<b>平行線を引きます。</b><br>元の力（赤）の先端から、それぞれの分解したい方向の線に対して平行な線を引きます。"; break;
                         case 3: instructionEl.innerHTML = "<b>軸との交点を見つけます。</b><br>平行線が軸とぶつかった場所が、分力の先端になります。"; break;
-                        case 4: instructionEl.innerHTML = "<b>分力を描きます（完成）。</b><br>中心から交点に向かって引いた矢印が<b>分力</b>です。"; break;
+                        case 4: instructionEl.innerHTML = "<b>分力を描きます（完成）。</b><br>中心から交点に向かって引いた矢印が<b>分力</b>です。力の大きさも表示されます。"; break;
                     }
                 } else if (this.mode === 'slope') {
                     labelA.textContent = "斜面平行分力（青）";
